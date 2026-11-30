@@ -109,6 +109,7 @@ It is recommended to use block storage (e.g., TopoLVM) to achieve higher IOPS an
 
    - Redis access is accomplished by configuring a `secret` resource with specific format content. See [Configure Redis, PostgreSQL, and Account Access Credentials](./02_harbor_credential) for details.
    - Harbor supports connecting to TLS-enabled external Redis. For a configuration example, see [TLS-enabled Redis Example](#redis-tls-example).
+   - Sentinel mode is supported, but Sentinel authentication is not. Create the Redis instance with the Sentinel password disabled. See [Redis Access Credential Configuration](#configure-redis-credentials).
 
 - **Known Issue**: [Modify Harbor Project Permissions Prompt Internal Server Error](../trouble_shooting/01_modify_project_permissions_error.mdx)
 
@@ -482,6 +483,37 @@ spec:
         existingSecretKey: password
       type: external
 ```
+
+:::warning
+
+A Sentinel password cannot be configured. `existingSecret` supplies a single password, which Harbor uses
+for the Redis master only; Harbor connects to the Sentinel nodes without authentication, and there is no
+instance field, Helm value or environment variable that can carry a second password. If the Sentinel
+nodes require a password, they reject Harbor's connection and Harbor cannot discover the Redis master.
+
+Create the Redis instance with the Sentinel password disabled. For Alauda Cache Service for Redis OSS
+this means leaving the Sentinel password empty when creating the instance; see
+[Configure Redis, PostgreSQL, and Account Access Credentials](./02_harbor_credential.mdx#using-alauda-cache-service-for-redis-oss).
+
+**How to recognize this problem.** The failure happens while Harbor is discovering the Redis master, so
+the error does not mention authentication. Harbor reports that the Sentinel nodes are unreachable, even
+though they are running and answering:
+
+```text
+redis: all sentinels specified in configuration are unreachable
+```
+
+The authentication error only appears in the per-Sentinel log lines that precede it:
+
+```text
+sentinel: GetMasterAddrByName master="mymaster" failed: NOAUTH Authentication required.
+```
+
+If you see `NOAUTH` for every Sentinel node, the Sentinel nodes require a password. Note that the error
+is `NOAUTH` rather than `WRONGPASS`, because the password Harbor holds is never sent to the Sentinel
+nodes at all.
+
+:::
 
 ##### TLS-enabled Redis Example \{#redis-tls-example}
 
