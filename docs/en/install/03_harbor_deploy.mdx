@@ -63,7 +63,7 @@ According to community recommendations and practices, a non-high-availability Ha
 ::: tip Storage Selection Guide
 | Component | Supported Storage Type | Description |
 |---| ---| ---|
-| Registry | object storage (e.g., MinIO)<br />file storage (e.g., Ceph FS) | For scenarios with high pull image concurrency, it is recommended to use object storage and enable the redirect feature.<br />The sequential read/write throughput of the storage disk (with a 1 MB block size) should not be lower than 100 MiB/s. |
+| Registry | object storage (e.g., MinIO)<br />file storage (e.g., Ceph FS) | For scenarios with high image pull concurrency, use object storage and enable the redirect feature only if the object storage endpoint meets the [redirect requirements](#storage-yaml-snippets).<br />The sequential read/write throughput of the storage disk (with a 1 MB block size) should not be lower than 100 MiB/s. |
 | JobService | file storage (e.g., Ceph FS) | Job logs can also be [stored in the database](../howto/07_configure_job_log_storage.mdx#store-job-log-to-db), in which case it is not necessary to configure storage for the job service. |
 | Trivy | file storage (e.g., Ceph FS) | Stores the vulnerability database and cache; persistence is optional.<br />Without persistence, it falls back to `emptyDir`, so restarts re-download the DB and temporarily halt scans. |
 
@@ -329,7 +329,19 @@ Configure Object Storage (S3) as the Registry storage backend:
 | bucket                | Name of the object storage bucket, which must be created in advance                                                                                                                | `harbor-registry`             |
 | regionendpoint        | Endpoint URL of the object storage service (include port if needed)                                                                                                                | `http://192.168.133.37:32227` |
 | region                | Region of the object storage (typically `us-east-1` for MinIO)                                                                                                                     | `us-east-1`                   |
-| disableredirect       | Set to false to enable redirect and improve pull performance. Harbor will return temporary S3 URLs for layers, so clients must reach the S3 endpoint or layer downloads will fail) | `true`                        |
+| disableredirect       | Set to `false` to enable redirect and improve pull performance. Harbor returns temporary S3 URLs for layers, so clients must reach the S3 endpoint and meet the redirect requirements below, or layer downloads fail. | `true`                        |
+
+::: warning Requirements for enabling S3 redirect (`disableredirect: false`)
+On containerd `2.0.15`, `2.3.9`, `2.4.4`, and later (or if you are unsure of your node runtime version), containerd validates S3 redirect targets during image pulls. Before setting `disableredirect: false`, verify that your setup meets both rules:
+
+- **Use HTTPS on both sides**: If clients pull from Harbor over `https://`, set `regionendpoint` to an `https://` URL. Redirecting from `https://` to `http://` is blocked.
+- **Keep IP address classes compatible**:
+  - Public Harbor endpoints cannot redirect to private or internal object storage IPs.
+  - Private Harbor endpoints (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, or `fec0::/10`) can redirect to other private or public IPs, but cannot redirect to Carrier-Grade NAT (`100.64.0.0/10`), loopback, link-local, or cloud metadata addresses.
+  - For the full ruleset, see [containerd Destination Policy](https://containerd.io/docs/main/destination-policy/).
+
+If your object storage endpoint does not meet these requirements, keep `disableredirect: true` so Harbor proxies layer downloads.
+:::
 
 For more details, see [S3 storage driver](https://distribution.github.io/distribution/storage-drivers/s3/)
 
